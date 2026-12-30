@@ -1,0 +1,49 @@
+// How it looks: that of Twitch, drawn anew. Quiet grounds and one violet.
+let VIOLET = #9146ff
+let RED = #eb0400
+let NAMES = [["home", "Home", "house"], ["follow", "Following", "heart"], ["games", "Categories", "squares-four"]]
+state over = ""
+state form = none        // what stands above the window: the sign-in
+
+component round_(sym, words_, run, z = 36) { stack { symbol(sym, z * 0.54) }.size(z, z).round(z / 2).hover().press(0.86).tip(words_).onTap { run() } }
+component act_(name, sym, on, run) { row(gap: 7) { symbol(on ? sym + ".fill" : sym, 17); if name != "" { text(name, 13.5).weight(620).lines(1) } }.center().padding(name == "" ? 9 : 15, 0).height(36).round(18).background(.field).hover().press(0.92).onTap { run() } }
+component main_(name, sym, run) { row(gap: 7) { if sym != "" { symbol(sym, 16).color(#ffffff) }; text(name, 13.5).weight(650).color(#ffffff).lines(1) }.center().padding(17, 0).height(36).round(18).background(VIOLET).press(0.93).onTap { run() } }
+component pill_(name, on, run) { text(name, 13.5).weight(600).color(on ? #ffffff : .text).padding(14, 7).round(16).background(on ? VIOLET : .field).press(0.94).onTap { run() } }
+component who_(pic, name, z, live = false) { stack {
+    stack { stack { text((((name ?? "") == "" ? "?" : name).slice(0, 1).upper()), z * 0.42).weight(650).color(#ffffff) }.fill().background(gradient(#a970ff, #5c16c5)); if (pic ?? "").starts("http") { photo(pic).fill().enter(.fade) } }.size(live ? z - 6 : z, live ? z - 6 : z).round(z / 2).clip()
+}.size(z, z).round(z / 2).border(live ? RED : .clear, live ? 2 : 0) }
+component follow_(c) { let on = follows(c.id); if on { act_(t("Following"), "heart", true, { follow(c) }).id("on").enter(.pop) } else { main_(t("Follow"), "heart", { follow(c) }).id("off").enter(.pop) } }
+component eyes_(n, z = 12.5) { row(gap: 5) { stack { gap() }.size(7, 7).round(4).background(RED); text(short_(n), z).weight(600).digits().color(#ffffff) } }
+
+component thumb_(v, w, h, r = 12) { let b = v.kind == "vod" ? been(v) : none; stack {
+    stack { symbol("broadcast", 26).color(.text3) }.fill().background(.field)
+    if (v.pic ?? "") != "" { photo(v.pic).fill().enter(.fade) }
+    if v.kind == "live" { text("LIVE", 11).weight(750).color(#ffffff).padding(7, 3).round(6).background(RED).at(0, 0).offset(8, 8); stack { eyes_(v.eyes) }.padding(8, 4).round(7).background(#000000a8).at(0, 1).offset(8, -8) }
+    else { text(clockText(v.long), 12).weight(600).digits().color(#ffffff).padding(7, 3).round(6).background(#000000b0).at(0, 0).offset(8, 8); text(t("{} views", short_(v.eyes)), 12).weight(550).color(#ffffff).padding(7, 3).round(6).background(#000000a8).at(0, 1).offset(8, b != none ? -12 : -8) }
+    if b != none and (b.long ?? 0) > 0 { stack { stack { gap() }.fill().background(#ffffff66); stack { gap() }.size(max(4, w * min(1, b.pos / b.long)), 4).background(VIOLET).at(0, 0.5) }.size(w, 4).at(0, 1) }
+}.size(w, h).round(r).clip() }
+
+func said_(v) { return v.kind == "live" ? v.game : [v.game, v.at != none ? when(v.at) : ""].filter({ (it ?? "") != "" }).join(" · ") }
+/// A live channel, a recording or a clip as it stands in a grid. Under the pointer it lifts and shows the violet edge of Twitch.
+component card_(v, w, of = "") { let id = of + v.id; let on = over == id; let h = w * 9 / 16; let x = v; let who = v.kind == "live" ? v.id : v.login
+    column(gap: 10, align: .fill) {
+        stack { stack { gap() }.size(w, h).round(12).background(VIOLET).opacity(on ? 1 : 0); stack { thumb_(v, w, h) }.offset(on ? 6 : 0, on ? -6 : 0).spring("bouncy") }.size(w, h)
+        row(gap: 10, align: .start) {
+            stack { who_(v.face, v.who, 38) }.press(0.9).onTap { go_([kind: "channel", id: who]) }
+            column(gap: 2, align: .start) { text((v.title), 14).weight(650).lines(1); row(gap: 4) { text((v.who), 12.5).color(.text2).lines(1); if v.sure == true { symbol("seal-check.fill", 12).color(VIOLET) } }; if said_(v) != "" { text((said_(v)), 12.5).color(.text2).lines(1) }
+                if not (v.tags ?? []).empty { row(gap: 5) { for g in v.tags { text((g), 11).weight(600).color(.text2).lines(1).padding(8, 3).round(9).background(.field) } }.padding(top: 3) } }.fillWidth()
+        }
+    }.width(w).press(0.975).onHover { h in if h { over = id } else if over == id { over = "" } }.onTap { watch(x) }.context { toolsOf(x) }
+}
+component toolsOf(v) { let x = v; let who = v.kind == "live" ? v.id : v.login; command("Watch", symbol: "play") { watch(x) }; command("To the channel", symbol: "user-circle") { go_([kind: "channel", id: who]) }; if v.kind == "live" { command(follows(who) ? "Do not follow" : "Follow", symbol: "heart") { follow([id: x.id, num: x.num, who: x.who, face: x.face]) } }; line(); command("Copy the address", symbol: "link") { copy_(x) } }
+func web_(v) { return "https://www.twitch.tv/" + (v.kind == "vod" ? "videos/" + v.id : v.kind == "clip" ? v.login + "/clip/" + v.id : v.id) }
+func copy_(v) { clip.set(web_(v)); hint_("Copied", "link") }
+component game_(g, w) { let x = g; let id = "g" + g.id; let on = over == id; column(gap: 8, align: .fill) { stack { stack { gap() }.size(w, w * 4 / 3).round(10).background(VIOLET).opacity(on ? 1 : 0); stack { stack { symbol("game-controller", 30).color(.text3) }.fill().background(.field); if g.pic != "" { photo(g.pic).fill().enter(.fade) } }.size(w, w * 4 / 3).round(10).clip().offset(on ? 6 : 0, on ? -6 : 0).spring("bouncy") }.size(w, w * 4 / 3); column(gap: 2, align: .start) { text((g.title), 14).weight(650).lines(1); text(t("{} watching", short_(g.eyes)), 12.5).color(.text2).lines(1) } }.width(w).press(0.97).onHover { h in if h { over = id } else if over == id { over = "" } }.onTap { go_([kind: "game", id: x.id, name: x.title]) } }
+
+func across_(wide, least = 290, room = 18) { let n = max(1, floor((wide + room) / (least + room))); return [n, floor((wide - (n - 1) * room) / n)] }
+component wall_(l, wide, of = "") { let c = across_(wide); column(gap: 26, align: .fill) { for i, r in l.chunks(c[0]) { row(gap: 18, align: .start) { for v in r { card_(v, c[1], of).id(of + v.id) }; gap() }.id(of + "r" + str(i) + "x" + str(c[0])) } } }
+component games_(l, wide) { let c = across_(wide, 158, 16); column(gap: 22, align: .fill) { for i, r in l.chunks(c[0]) { row(gap: 16, align: .start) { for g in r { game_(g, c[1]).id("g" + g.id) }; gap() }.id("gr" + str(i) + "x" + str(c[0])) } } }
+component person_(c) { let x = c; row(gap: 16) { who_(c.face, c.who, 76, c.on == true or c.kind == "live"); column(gap: 3, align: .start) { row(gap: 8) { text((c.who), 17).weight(650).lines(1); if c.on == true { text("LIVE", 11).weight(750).color(#ffffff).padding(7, 2).round(6).background(RED) } }; if (c.fans ?? 0) > 0 { text(t("{} followers", short_(c.fans)), 12.5).color(.text2) }; if (c.about ?? "") != "" { text((c.about), 12.5).color(.text2).lines(1) } }.fillWidth(); follow_([id: c.id, num: c.num, who: c.who, face: c.face]) }.padding(12, 11).round(16).hover().press(0.985).onTap { if x.on == true { watch([kind: "live", id: x.id, num: x.num, who: x.who, face: x.face, title: "", pic: "", eyes: 0]) } else { go_([kind: "channel", id: x.id]) } } }
+component wait_() { stack { ring(none, 34) }.fill() }
+component wrong_(p) { nothing("warning-circle", "This did not work", p.wrong) { button("Try again") { p.wrong = none; trail = trail; spawn { load_(p) } } } }
+component toast() { row(gap: 10) { symbol(remark.sym, 17).color(remark.bad ? #ff9f0a : .text); text((remark.text), 13).weight(550).lines(3).maxWidth(440) }.padding(17, 11).round(22).glass(.panel).border(.line, 1).shadow(20, 8) }

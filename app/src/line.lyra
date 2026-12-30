@@ -1,0 +1,70 @@
+// The way to Twitch: a small program beside the app (bin/engine.py) that is asked and answers.
+var engine = none
+var asks = [:]
+var nth = 0
+var falls = []
+var leaving = false
+var spared = false
+state broken = ""
+state able = false       // whether Twitch has given this app a number, without which there is no sign-in
+state me = none          // who has signed in
+state door = none        // the code to sign in with
+
+func begin_() {
+    try app.program("api.json"); let p = try app.program("engine.py")
+    if p == none { broken = "This app does not run on this kind of computer"; return }
+    // (up to astraOS 27.1.2 "Now playing" writes over the first three functions that an app has given away: these are for it)
+    if not spared { spared = true; for i in 0..2 { try process.start(["true"], onEnd: { c in none }) { s in none } } }
+    try { engine = process.start(["python3", p, app.lang], onEnd: { c in ended(c) }) { s in hear(s) } } catch e { broken = str(e); return }
+    spawn { able = (try tw("can")) ?? false; let k = try secret.get("key")?.json(); if able and k != none and me == none { try { me = tw("use", k); follow_all() } catch e { if str(e).has("Sign in again") { hint_(t(str(e)), "warning.fill", true) } } } }
+}
+func ended(c) {
+    engine = none; let l = asks; asks = [:]
+    for k, g in l { g.open([wrong: "Twitch cannot be reached"]) }
+    if leaving { return }
+    falls = falls.filter({ it > now() - 60 }); falls.add(now())
+    if falls.count > 4 { broken = "The part that speaks with Twitch stops again and again"; return }
+    spawn { sleep(falls.count); if engine == none { begin_(); if chatOf != "" { let c = chatOf; let n = chatNum; try tw("join", [c: c, n: n]) } } }
+}
+func hear(s) {
+    let m = try s.json(); if m == none { return }
+    if m.on != none { let x = m["is"]
+        if m.on == "chat" { heard_(x) } else if m.on == "wipe" { wipe_(x) } else if m.on == "room" { room_ = room_.merge(x) }
+        else if m.on == "key" { try secret.set("key", json(x, line: true)) }
+        else if m.on == "in" { me = x; door = none; hint_(t("Hello, {}", x.who), "hand-waving"); spawn { follow_all() } }
+        else if m.on == "out" { me = none; try secret.set("key", "") }
+        else if m.on == "refused" { door = none; hint_(t(x), "warning.fill", true) }
+        return }
+    let g = asks[str(m.id)]; if g != none { asks.remove(str(m.id)); g.open(m) }
+}
+/// Asks one thing and waits for the answer.
+func tw(what, with = [:]) {
+    if engine == none { throw t("Twitch cannot be reached") }
+    nth += 1; let k = str(nth); let g = gate(); asks[k] = g
+    let q = with.copy(); q["do"] = what; q["id"] = nth; engine.write(json(q, line: true) + "\n")
+    let r = g.wait(); if (r.wrong ?? "") != "" { throw plain(r.wrong) }
+    return r["is"]
+}
+let FAULTS = [["getaddrinfo", "There is no way to the internet"], ["name resolution", "There is no way to the internet"], ["nodename", "There is no way to the internet"], ["urlopen error", "Twitch cannot be reached"], ["timed out", "Twitch does not answer"], ["integrity", "Twitch gives this only on its own site"]]
+func plain(s) { for f in FAULTS { if s.has(f[0]) { return t(f[1]) } }; return t(s) }
+
+// What the person keeps: on this computer, and nowhere else
+save me_ = [high: 1080, near: true, chat: true, rail: true, marks: true, size: 13.5, volume: 100, hint: true]
+save subs = []           // the channels one follows: id, num, who, face
+save past = []           // recordings and clips that were seen, and how far
+state now_ = none        // those one follows, as they are just now
+
+func follows(id) { return subs.some({ it.id == id }) }
+func follow(c) { if follows(c.id) { subs.removeWhere({ it.id == c.id }) } else { subs.add([id: c.id, num: c.num, who: c.who, face: c.face ?? ""]); hint_(t("You follow {}", c.who), "heart") }; spawn { look_() } }
+/// With an account, the channels it follows come along. (Twitch lets no app follow one there.)
+func follow_all() { let l = try tw("follows"); if l == none { return }; let new_ = l.filter({ not follows(it) }); if new_.empty { return }; for c in (try tw("many", [l: new_])) ?? [] { subs.add([id: c.id, num: c.num, who: c.who, face: c.face]) }; look_() }
+/// Who of them is on. It says so when somebody begins.
+func look_() {
+    if subs.empty { now_ = []; return }; let r = try tw("many", [l: subs.map({ it.id })]); if r == none { return }
+    for c in r { let s = subs.find({ it.id == c.id }); if s != none and c.face != "" { s.face = c.face; s.who = c.who; s.num = c.num } }
+    if now_ != none { for c in r { if c.kind == "live" and now_.some({ it.id == c.id and it.kind != "live" }) and film?.id != c.id { let x = c; notify(t("{} is live", c.who), c.title, symbol: "broadcast") { watch(x) } } } }
+    now_ = r.filter({ it.kind == "live" }).sortBy({ -it.eyes }) + r.filter({ it.kind != "live" }).sortBy({ -(it.last ?? 0) })
+}
+func been(v) { return past.find({ it.id == v.id }) }
+func note_(v, pos, long) { if v == none or v.kind != "vod" { return }; past.removeWhere({ it.id == v.id }); let c = v.copy(); c.pos = pos; c.long = long > 0 ? long : v.long; past.insert(0, c); if past.count > 200 { past = past.take(200) } }
+func short_(n) { let s = { v in v >= 100 ? str(round(v)) : (app.lang == "en" ? str(round(v, to: 1)) : str(round(v, to: 1)).replace(".", ",")) }; return n >= 1000000 ? t("{}M", s(n / 1000000)) : n >= 1000 ? t("{}K", s(n / 1000)) : str(n) }

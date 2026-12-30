@@ -1,0 +1,120 @@
+// What plays, wherever in the app one is, and the chat beside it.
+state player = Player(picture: "live:twitch")
+state film = none         // the card, and what is known about it: ways, parts, wrong
+state idle = 0
+state wide_ = false       // over the whole window
+state tiny_ = false       // the window itself is small, in the corner of the screen
+state chats = []
+var chatOf = ""
+var chatNum = ""
+state room_ = [:]
+state words = ""
+state answer_ = none      // the message that is answered
+state low = true          // the end of the chat is in sight
+state seat = 0
+var seats = 0
+let SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+
+func watch(v) {
+    if film != none { leave_() }
+    let p = v.copy(); p.told = now(); p.again = 0; p.high = me_.high; film = p; idle = 0; player.wrong = ""
+    if here().kind == "watch" { here().id = v.id } else { trail.add([kind: "watch", id: v.id]) }; sugg = none; find = ""
+    player.stop(); player.paused = false; spawn { sleep(0.3); win.focus("stage") }
+    let c = v.kind == "live" ? v.id : ""; if c != chatOf { chats = []; room_ = [:]; answer_ = none; words = ""; low = true; chatOf = c; chatNum = v.num ?? "" }
+    spawn { try { let f = v.kind == "live" ? tw("live", [c: v.id]) : v.kind == "vod" ? tw("vod", [i: v.id]) : tw("clip", [i: v.id]); if film != p { return }; p.ways = f.ways; p.parts = f.parts ?? []; film = p; let b = v.kind == "vod" ? been(v) : none; roll(b != none and (b.pos ?? 0) > 20 and (b.pos ?? 0) < (b.long ?? 0) - 30 ? b.pos : 0) } catch e { if film == p { p.wrong = str(e); film = p } } }
+    spawn { let r = try tw("channel", [c: v.kind == "live" ? v.id : v.login]); if film == p and r != none { p.page = r; if r.live != none and v.kind == "live" { p.title = r.live.title; p.who = r.who; p.face = r.face; p.eyes = r.live.eyes; p.game = r.live.game; p.gameId = r.live.gameId; p.pic = r.live.pic; p.at = r.live.at; p.tags = r.live.tags; p.sure = r.sure }; p.num = r.num; film = p }; if c != "" and chatOf == c { chatNum = r?.num ?? chatNum; let n = chatNum; try tw("join", [c: c, n: n]) } }
+    if c == "" { try tw("part") }
+}
+func way() { let l = film?.ways ?? []; return l.find({ it.high <= film.high and it.high > 0 }) ?? l.first }
+func roll(at) { let w = way(); idle = 0; if w == none { film.wrong = t("There is nothing here that can be played"); film = film; return }; player.load(w.url, at); player.set("volume", me_.volume); if film.kind == "live" { player.set("speed", 1) } else { player.set("speed", player.speed) }; seat_() }
+/// The player takes a size of its own when a film begins; it learns the right one again when the place for it changes a little.
+func seat_() { seats += 1; let n = seats; spawn { for i in 0..80 { if player.w > 0 { break }; sleep(0.1) }; for i in 0..3 { sleep(0.25); if seats == n { seat = 1 - seat } } } }
+func quality(w) { let at = film.kind == "live" ? 0 : player.pos; if w.high > 0 { me_.high = w.high }; film.high = w.high; if w.high == 0 { player.load(w.url, at) } else { roll(at) } }
+/// It broke off on the way: a fresh address, and on from the same place.
+func again_() { let p = film; let at = p.kind == "live" ? 0 : player.pos; p.again += 1; player.wrong = ""; spawn { sleep(p.again); if film != p { return }; try { let f = p.kind == "live" ? tw("live", [c: p.id]) : p.kind == "vod" ? tw("vod", [i: p.id]) : tw("clip", [i: p.id]); if film == p { p.ways = f.ways; film = p; roll(at) } } catch e { if film == p { p.wrong = str(e); film = p } } } }
+func leave_() { if film != none and film.kind == "vod" and player.length > 0 { note_(slip_(film), player.pos, player.length) } }
+func slip_(v) { return [kind: v.kind, id: v.id, title: v.title, who: v.who, login: v.login ?? "", face: v.face ?? "", pic: v.pic ?? "", long: v.long ?? 0, eyes: v.eyes ?? 0, at: v.at, game: v.game ?? ""] }
+func shut() { leave_(); player.stop(); film = none; wide_ = false; chatOf = ""; chats = []; try tw("part"); if tiny_ { tiny_ = false; try win.little() }; app.live(none) }
+func small_() { tiny_ = not tiny_; idle = 3; if tiny_ { let r = player.w > 0 and player.h > 0 ? player.w / player.h : 16 / 9; win.little(420, 420 / r) } else { win.little() } }
+func big_() { if tiny_ { small_() }; wide_ = not wide_; win.full(wide_) }
+func over_() { if film != none and film.kind == "live" { again_() } }
+var beat = 0
+func tick_() {
+    beat += 1; if beat % 60 == 0 { spawn { look_() } }
+    if film == none { return }
+    idle += 1; if player.wrong != "" and film.ways != none and film.wrong == none and film.again < 4 { again_() } else if player.wrong != "" and film.wrong == none and film.again >= 4 { film.wrong = t("This cannot be played"); film = film } else if film.again > 0 and player.w > 0 and not player.paused and player.wrong == "" and now() - film.told > 12 { film.again = 0 }
+    if now() - film.told > 8 and not player.paused { film.told = now(); if film.kind == "vod" and player.length > 0 { note_(slip_(film), player.pos, player.length) } }
+    if beat % 60 == 30 and film.kind == "live" { let p = film; spawn { let r = try tw("channel", [c: p.id]); if film == p and r != none and r.live != none { p.eyes = r.live.eyes; p.title = r.live.title; p.game = r.live.game; film = p } } }
+    if film.ways != none { if film.kind == "live" { app.live("video", film.title, film.who, image: film.pic ?? "", on: not player.paused) } else { app.live("video", film.title, film.who, image: film.pic ?? "", on: not player.paused, at: player.pos, of: player.length) } }
+}
+
+component key_(sym, tip, run, z = 20) { stack { symbol(sym, z).color(#ffffff) }.size(38, 38).round(19).hover(#ffffff24).press(0.84).tip(tip).onTap { run() } }
+component line_v(w) { let v = player.length > 0 ? min(1, player.pos / player.length) : 0
+    stack { stack { stack { gap() }.fill().background(#ffffff4d); stack { gap() }.size(max(1, w * v), 4).background(VIOLET).at(0, 0.5); if player.length > 0 { for c in film.parts ?? [] { if c.at > 1 { stack { gap() }.size(2, 4).background(#000000b0).at(0, 0.5).offset(w * c.at / player.length, 0) } } } }.size(w, 4).round(2).clip(); stack { gap() }.size(13, 13).round(7).background(VIOLET).at(0, 0.5).offset(max(0, w * v - 6), 0)
+    }.size(w, 18).onTap { p in player.seek(max(0, min(1, p.x / w)) * player.length); idle = 0 }.onDrag { d in idle = 0; if d.end == true { player.seek(max(0, min(1, d.x / w)) * player.length) } else { player.pos = max(0, min(1, d.x / w)) * player.length } }
+}
+/// The picture, with what one can do to it above.
+component tube_(w, h, r = 14) { let f = film; let bar = idle < 3 or player.paused; let small = w < 560; let live = f.kind == "live"
+    stack {
+        stack { gap() }.fill().background(#000000); image("live:twitch").fit().size(w, h - seat).id("stage")
+        if player.w == 0 and f.wrong == none and (f.pic ?? "") != "" { photo(f.pic).fill().opacity(0.4).exit(.fade) }
+        if f.wrong != none { column(gap: 13, align: .center) { symbol("warning-circle", 38).color(#ffffffa0); text((f.wrong), 15).weight(600).color(#ffffff).lines(4).maxWidth(min(w - 60, 460)).center(); row(gap: 8) { button("Try again", style: .glass) { let v = f; watch(v) }; button("Open on the site", style: .glass) { app.open(web_(f)) } } } }
+        else if player.busy or player.w == 0 { ring(none, 44) }
+        if f.wrong == none { column(gap: 0, align: .fill) {
+            if wide_ and not tiny_ { row(gap: 10) { key_("caret-down.bold", "Back", { big_() }); column(gap: 1, align: .start) { text((f.title), 15).weight(650).color(#ffffff).lines(1); text((f.who), 12.5).color(#ffffffb8).lines(1) }.fillWidth() }.padding(18, 14).background(gradient(#000000a0, #00000000)).opacity(bar ? 1 : 0) }
+            stack { gap() }.fill()
+            column(gap: 7, align: .fill) { if not live { line_v(w - 32) }
+                row(gap: 8) {
+                    row(gap: 0) { key_(player.paused ? "play.fill" : "pause.fill", player.paused ? "Play" : "Pause", { if live and player.paused { roll(0) } else { player.toggle() }; idle = 0 }, 22) }.padding(3).round(22).background(#00000073)
+                    row(gap: 6) { key_(player.muted ? "speaker-x" : "speaker-high", "Sound", { player.set("mute", not player.muted) }); if not small { slider(player.volume, from: 0, to: 100) { v in idle = 0; me_.volume = v; player.set("volume", v) }.width(74); gap(7) } }.padding(3).round(22).background(#00000073)
+                    if live { row(gap: 7) { symbol("circle.fill", 9).color(RED); text("LIVE", 12.5).weight(700).color(#ffffff); if f.at != none { text(clockText(now() - f.at), 12.5).weight(550).digits().color(#ffffffc0) } }.padding(14, 0).height(44).round(22).background(#00000073) } else { text(clockText(player.pos) + " / " + clockText(player.length), 13).weight(550).digits().color(#ffffff).padding(15, 0).height(44).round(22).background(#00000073)
+                        if (f.parts ?? []).count > 1 and w > 760 { let p = part_(player.pos); text((p?.title ?? ""), 13).weight(550).color(#ffffff).lines(1).maxWidth(w - 660).padding(15, 0).height(44).round(22).background(#00000073).menu { for c in f.parts { let a = c.at; command(clockText(c.at) + "  " + c.title, on: c.at == p?.at) { player.seek(a) } } } } }
+                    gap()
+                    row(gap: 0) {
+                        key_("gear-six", "Quality", {}).menu { for x in f.ways ?? [] { let q = x; command(x.high == 0 ? t("Sound only") : str(x.high) + "p" + (x.fps > 30 ? str(x.fps) : ""), on: film.high == 0 ? x.high == 0 : way()?.url == x.url) { quality(q) } }; if not live { line(); submenu("Speed") { for x in SPEEDS { let q = x; command(x == 1 ? t("As it is") : str(x) + "×", on: abs(player.speed - x) < 0.01) { player.set("speed", q); player.speed = q } } } } }
+                        if live and not tiny_ { key_(me_.chat ? "chat-teardrop-text.fill" : "chat-teardrop-text", "Chat", { me_.chat = not me_.chat }) }
+                        if not small { key_("picture-in-picture", "Small window", { small_() }) }
+                        key_(wide_ ? "corners-in" : "corners-out", "Full Screen", { big_() })
+                    }.padding(3).round(22).background(#00000073)
+                } }.padding(16, 12).background(gradient(#00000000, #00000090)).opacity(bar ? 1 : 0)
+        }.fill() }
+    }.size(w, h).round(r).clip().onMove { idle = 0 }.onDouble { big_() }
+}
+func part_(at) { let o = none; for c in film?.parts ?? [] { if c.at <= at { o = c } }; return o }
+/// While one looks for something else, it goes on in the corner.
+component corner_() { let f = film; let on = over == "corner" or player.paused
+    column(gap: 0, align: .fill) {
+        stack { stack { gap() }.fill().background(#000000); image("live:twitch").fit().size(368, 207 - seat); if player.w == 0 { ring(none, 30) }
+            stack { stack { gap() }.fill().background(#00000060); key_(player.paused ? "play.fill" : "pause.fill", "", { player.toggle() }, 26); key_("arrows-out-simple", "Large", { go_([kind: "watch", id: f.id]) }, 17).at(0, 0).offset(4, 4); key_("x.bold", "Close", { shut() }, 16).at(1, 0).offset(-4, 4) }.fill().opacity(on ? 1 : 0) }.size(368, 207)
+        row(gap: 10) { who_(f.face, f.who, 32, f.kind == "live"); column(gap: 1, align: .start) { text((f.who), 13).weight(650).lines(1); text((f.title), 12).color(.text2).lines(1) }.fillWidth() }.padding(12, 9)
+    }.width(368).round(15).glass(.panel).border(.line, 1).clip().shadow(30, 12, #00000060).onHover { h in over = h ? "corner" : "" }.onTap { go_([kind: "watch", id: f.id]) }
+}
+component tinyPage() { let on = idle < 2 or player.paused; stack { stack { gap() }.fill().background(#000000); image("live:twitch").fit().fill()
+    stack { row(gap: 20) { for b in [[player.paused ? "play.fill" : "pause.fill", { player.toggle() }, 30], ["corners-out", { small_() }, 19]] { stack { symbol(b[0], b[2]).color(#ffffff) }.size(b[2] + 24, b[2] + 24).round(30).background(#00000080).press(0.86).onTap { let g = b[1]; g() } } } }.fill().background(#00000050).opacity(on ? 1 : 0)
+}.fill().onMove { idle = 0 }.onDouble { small_() } }
+
+// The chat
+func heard_(l) { let c = chats + l; let n = low ? 120 : 400; chats = c.count > n ? c.drop(c.count - n) : c }
+func wipe_(x) { if (x.id ?? "") != "" { for m in chats { if m.id == x.id { m.gone = true } } } else if (x.who ?? "") != "" { for m in chats { if m.login == x.who { m.gone = true } } } else { chats = [[id: "wiped" + str(now()), sys: t("The chat was emptied")]] }; chats = chats }
+func say_() { let s = words.trim(); if s == "" or me == none { return }; let a = answer_; words = ""; answer_ = none; let n = chatNum; spawn { try { tw("say", [to: n, s: s, answer: a?.id ?? ""]) } catch e { words = s; hint_(str(e), "warning.fill", true) } } }
+component said__(m) { let x = m; if m.sys != none { text((m.sys), 12.5).weight(m.gift == true ? 600 : 450).color(m.gift == true ? .text : .text2).lines(4).padding(11, 8).round(11).background(m.gift == true ? VIOLET.fade(0.22) : .clear).fillWidth() } else {
+    column(gap: 0, align: .start) {
+        if m.answer != "" { row(gap: 5) { symbol("arrow-bend-up-left", 12).color(.text3); text(t("Answers {}", m.answer), 11.5).color(.text2).lines(1) } }
+        if m.gone == true { text(t("{}: message taken away", m.who), 13).color(.text3) } else { for i, l in m.lines { row(gap: 4) { for j, p in l { if p[0] == "b" { if me_.marks { image(p[1]).frame(17, 17).tip(p[2]) } } else if p[0] == "n" { text((p[1]), 13.5).weight(700).color(p[2]).lines(1) } else if p[0] == "e" { image(p[1]).fit().frame(26, 26).tip(p[2]) } else { text((p[1]), 13.5).color(p[2] ? .text2 : .text).lines(1) } } }.height(l.some({ it[0] == "e" }) ? 28 : 20) } }
+        if (m.cheer ?? 0) > 0 { row(gap: 5) { symbol("diamond.fill", 12).color(VIOLET); text(t("{} Bits", m.cheer), 12).weight(650).color(VIOLET) } }
+    }.padding(9, 4).round(9).background(m.first == true ? VIOLET.fade(0.14) : .clear).hover().fillWidth().context { command("Copy", symbol: "copy") { clip.set(x.text) }; if me != none { command("Answer", symbol: "arrow-bend-up-left") { answer_ = x; win.focus("say") } }; command("To the channel", symbol: "user-circle") { go_([kind: "channel", id: x.login]) } }
+} }
+component chat_(w) { let rules = []; if (room_["slow"] ?? "0") != "0" { rules.add(t("Slow mode")) }; if (room_["subs-only"] ?? "0") == "1" { rules.add(t("Only for supporters")) }; if (room_["emote-only"] ?? "0") == "1" { rules.add(t("Only emotes")) }; if (room_["followers-only"] ?? "-1") != "-1" { rules.add(t("Only for followers")) }
+    column(gap: 0, align: .fill) {
+        row(gap: 8) { text("Chat", 14.5).weight(700); gap(); if film != none { row(gap: 5) { symbol("user", 13).color(RED); text(short_(film.eyes ?? 0), 12.5).weight(600).digits().color(.text2).roll() } } }.padding(16, 12)
+        divider()
+        stack {
+            if chats.empty { column(gap: 10, align: .center) { typing(); text("Waiting for the first message", 12.5).color(.text2) } } else { scroll(end: true, onEnd: { x in low = x }) { column(gap: 1, align: .fill) { for m in chats.count > 90 and low ? chats.drop(chats.count - 90) : chats { said__(m).id(m.id) } }.still().padding(7, 8) }.fill() }
+            if not low and not chats.empty { row(gap: 7) { symbol("arrow-down", 14).color(#ffffff); text("Newest messages", 12.5).weight(650).color(#ffffff) }.padding(14, 8).round(16).background(VIOLET).shadow(14, 6).at(0.5, 1).offset(0, -10).press(0.93).onTap { low = true; chats = chats.drop(max(0, chats.count - 90)) }.enter(.up).exit(.fade) }
+        }.fill()
+        if not rules.empty { row(gap: 7) { symbol("info", 14).color(.text2); text(rules.join(" · "), 12).color(.text2).lines(1) }.padding(14, 5) }
+        if answer_ != none { row(gap: 8) { symbol("arrow-bend-up-left", 14).color(VIOLET); text(t("Answers {}", answer_.who) + ": " + answer_.text, 12).color(.text2).lines(1).fillWidth(); iconButton("x", tip: "Close") { answer_ = none } }.padding(14, 4).enter(.up) }
+        if me != none { row(gap: 6) { composer($words, hint: "Send a message", lines: 4, size: 13.5, onEnter: { say_() }).id("say"); iconButton("smiley", tip: "Emoji") { win.focus("say"); emoji.type() }; stack { symbol("paper-plane-right.fill", 16).color(#ffffff) }.size(32, 32).round(16).background(VIOLET).opacity(words.trim() == "" ? 0.4 : 1).press(0.85).tip("Send").onTap { say_() } }.padding(12, 8).round(18).background(.field).padding(10) }
+        else { column(gap: 8, align: .fill) { text(able ? "Sign in to write in the chat." : "Reading needs no account. Writing in the chat works on the site.", 12).color(.text2).lines(3); if able { main_(t("Sign in"), "sign-in", { form = "door"; enter_() }) } else { let c = chatOf; act_(t("Chat on the site"), "arrow-square-out", false, { app.open("https://www.twitch.tv/popout/" + c + "/chat") }) } }.padding(14, 12) }
+    }.width(w).fillHeight().round(16).background(.card).border(.line, 1).clip()
+}

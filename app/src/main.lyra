@@ -1,0 +1,92 @@
+app "Twitch (for astraOS)"
+// A client for Twitch that is at home on astraOS. It is not made by Twitch.
+state remark = none
+
+on start { player.over = { over_() }; begin_(); spawn { let p = here(); load_(p); look_() } }
+on quit { leaving = true; leave_(); player.close(); app.live(none); if engine != none { engine.end() } }
+every 1 { tick_(); if remark != none and now() - remark.at > 3.4 { remark = none } }
+func hint_(s, sym = "check", bad = false) { remark = [text: t(s), at: now(), sym: sym, bad: bad] }
+func enter_() { door = none; spawn { try { let d = tw("enter"); door = d; app.open(d.url) } catch e { hint_(str(e), "warning.fill", true); form = none } } }
+
+component side_(name, sym, k) { let on = (trail[1] ?? trail[0]).kind == k; row(gap: 18) { symbol(on ? sym + ".fill" : sym, 21).color(on ? VIOLET : .text); text(t(name), 14).weight(on ? 700 : 500).lines(1) }.padding(13, 0).height(42).round(12).background(on ? .field : .clear).hover().press(0.96).fillWidth().onTap { root_(k) } }
+component mate_(c, thin) { let x = c; let live = c.kind == "live"; let on = here().id == c.id; row(gap: 11) { who_(c.face, c.who, thin ? 40 : 34, live); if not thin { column(gap: 0, align: .start) { text((c.who), 13.5).weight(620).lines(1); text((live ? c.game : t("Not on")), 11.5).color(.text2).lines(1) }.fillWidth(); if live { row(gap: 5) { stack { gap() }.size(7, 7).round(4).background(RED); text(short_(c.eyes), 12).weight(550).digits().color(.text2) } } } }.padding(thin ? 0 : 12, 5).round(12).background(on and not thin ? .field : .clear).opacity(live ? 1 : 0.62).hover().press(0.96).tip(thin ? c.who : "").onTap { if live { watch(x) } else { go_([kind: "channel", id: x.id]) } }.context { command("To the channel", symbol: "user-circle") { go_([kind: "channel", id: x.id]) }; command(follows(x.id) ? "Do not follow" : "Follow", symbol: "heart") { follow([id: x.id, num: x.num, who: x.who, face: x.face]) } } }
+component rail_(thin) { scroll { column(gap: 3, align: thin ? .center : .fill) {
+    if thin { for n in NAMES { let k = n[0]; let on = (trail[1] ?? trail[0]).kind == k; column(gap: 5, align: .center) { symbol(on ? n[2] + ".fill" : n[2], 22).color(on ? VIOLET : .text); text(t(n[1]), 10).weight(on ? 700 : 500).lines(1) }.padding(0, 10).width(70).round(12).hover().press(0.92).onTap { root_(k) } } } else { for n in NAMES { side_(n[1], n[2], n[0]) } }
+    if not subs.empty { divider().padding(0, 9); if not thin { text("Channels", 13).weight(700).color(.text2).padding(13, 4) }; for c in (now_ ?? subs.map({ [kind: "channel", id: it.id, who: it.who, face: it.face] })).take(50) { mate_(c, thin).id("s" + c.id) } }
+    let l = (first_?.near ?? []).filter({ not follows(it.id) }).take(8); let m = l.empty ? (first_?.list ?? []).filter({ not follows(it.id) }).take(8) : l
+    if not m.empty { divider().padding(0, 9); if not thin { text("Worth a look", 13).weight(700).color(.text2).padding(13, 4) }; for c in m { mate_(c, thin).id("m" + c.id) } }
+}.padding(thin ? 5 : 12, 4).padding(bottom: 20) }.width(thin ? 80 : 236) }
+
+component top_() { let fw = min(520, win.width - 520); stack {
+    row(gap: 6) { gap(74); if trail.count > 1 { round_("caret-left.bold", "Back", { back() }, 34).enter(.pop).exit(.fade) } else { round_("list", "Menu", { me_.rail = not me_.rail }, 34) }
+        if win.width > 860 { row(gap: 8) { symbol("twitch-logo.fill", 22).color(VIOLET); text("Twitch", 17).weight(780).lines(1).width(66) }.padding(8, 6).round(10).press(0.94).onTap { root_("home") } } }.at(0, 0.5)
+    row(gap: 11) { symbol("magnifying-glass", 17).color(.text2); field($find, hint: "Search channels and categories", bare: true, size: 14.5, onChange: { v in find = v; think_(v) }, onEnter: { v in seek_(find) }).id("find").fillWidth(); if find != "" { iconButton("x", tip: "Clear") { find = ""; sugg = none } } }.padding(16, 0).height(40).round(20).background(.field).border(.line, 1).width(fw).at(0.5, 0.5)
+    row(gap: 4) { round_("gear-six", "Settings", { go_([kind: "settings"]) }); if me != none { stack { who_(me.face, me.who, 32) }.press(0.9).tip(me.who).onTap { go_([kind: "settings"]) } } else if able { main_(t("Sign in"), "", { form = "door"; enter_() }) }; gap(12) }.at(1, 0.5)
+}.fillWidth().height(60).titlebar() }
+component suggest_() { let fw = min(520, win.width - 520); column(gap: 1, align: .fill) {
+    for c in sugg.who.take(5) { let x = c; row(gap: 12) { who_(c.face, c.who, 34, c.on == true); column(gap: 0, align: .start) { text((c.who), 14).weight(620).lines(1); if (c.fans ?? 0) > 0 { text(t("{} followers", short_(c.fans)), 12).color(.text2) } }.fillWidth(); if c.on == true { text("LIVE", 10.5).weight(750).color(#ffffff).padding(6, 2).round(5).background(RED) } }.padding(14, 6).hover().onTap { find = ""; sugg = none; if x.on == true { watch([kind: "live", id: x.id, num: x.num, who: x.who, face: x.face, title: "", pic: "", eyes: 0]) } else { go_([kind: "channel", id: x.id]) } }.id("w" + c.id) }
+    for g in sugg.what.take(3) { let x = g; row(gap: 12) { stack { photo(g.pic).fill() }.size(30, 40).round(5).background(.field).clip(); text((g.title), 14).weight(620).lines(1).fillWidth(); text(t("Category"), 12).color(.text2) }.padding(16, 5).hover().onTap { find = ""; sugg = none; go_([kind: "game", id: x.id, name: x.title]) }.id("g" + g.id) }
+}.padding(0, 8).width(fw).round(18).glass(.panel).border(.line, 1).shadow(30, 12).clip() }
+
+let HEIGHTS = [[id: 1080, name: "1080p"], [id: 720, name: "720p"], [id: 480, name: "480p"], [id: 360, name: "360p"], [id: 160, name: "160p"]]
+component settingsPage() { scroll { column(gap: 18, align: .fill) { text("Settings", 26).weight(780)
+    group("Account") { if me != none { setting(me.who, sub: "You can write in the chat, and the channels you follow on Twitch are here.") { button("Sign out", style: .red) { if confirm("Sign out of Twitch?", "The channels stay on this computer.", yes: "Sign out", red: true) { spawn { try tw("leave"); me = none; try secret.set("key", "") } } } } }
+        else if able { setting("Not signed in", sub: "An account is only needed to write in the chat.") { button("Sign in", style: .main) { form = "door"; enter_() } } }
+        else { setting("Without an account", sub: "This edition has no number from Twitch yet, so there is no sign-in. Everything but writing in the chat works.") { } } }
+    group("Playing") { setting("Quality", sub: "The most that is asked for.") { picker(HEIGHTS, $me_.high) }; setting("Channels in my language", sub: "On the first page.") { toggle(me_.near) { v in me_.near = v; first_ = none; spawn { load_([kind: "home"]) } } } }
+    group("Chat") { setting("Chat beside the picture") { toggle($me_.chat) }; setting("Marks before the names") { toggle($me_.marks) } }
+    group("On this computer") { setting("Channels you follow", sub: t("{} channels", subs.count)) { button("Forget…", style: .red, disabled: subs.empty and past.empty) { if confirm("Forget everything?", "The channels you follow and what you have seen go from this computer. This cannot be undone.", yes: "Forget", red: true) { subs = []; past = []; now_ = [] } } } }
+    infoBody()
+}.padding(24, 6).padding(bottom: 30).maxWidth(720) }.fill() }
+
+let WHAT = [
+    ["Not affiliated", "This is not an official app. Twitch Interactive, Inc. neither made, approves nor supports it. “Twitch” and its logo are trademarks of Twitch Interactive, Inc. and only say which service the app shows."],
+    ["How it gets the channels", "Without an account the app asks for what www.twitch.tv gives to every visitor. Twitch does not describe that way for other apps, and it can change without a word. With an account it uses the official interface of Twitch."],
+    ["Advertising", "What Twitch puts into the picture is shown as it comes. The app takes nothing out. Consider supporting the channels you like, on the site."],
+    ["What stays here", "The channels you follow and what you have seen are kept on this computer. Twitch and the services 7TV and BetterTTV, from which more emotes come, see the address of your connection."],
+    ["What it cannot do", "Subscribe, give Bits, go live, or follow a channel on Twitch itself: Twitch gives that to no app."],
+    ["Made with", "Python, and mpv, the player of astraOS, by its contributors (GPL 2 or later)."],
+    ["Free software", "GNU GPL 3 or later. The icon belongs to Twitch Interactive, Inc."]]
+component fact(name, words_) { column(gap: 3, align: .start) { text(name, 12.5).weight(600); text(words_, 12.5).color(.text2) }.fillWidth() }
+component infoBody() { column(gap: 14, align: .fill) {
+    row(gap: 14) { appIcon(60).round(14).enter(.pop); column(gap: 2, align: .start) { text("Twitch (for astraOS)", 16).weight(650); small(t("Version {}", app.version)); small(t("An unofficial app, not affiliated with {}.", "Twitch Interactive, Inc.")) } }
+    column(gap: 13, align: .start) { for f in WHAT { fact(t(f[0]), t(f[1])) } }.padding(18, 16).round(14).background(.field).fillWidth()
+    for l in [["Source of this app", "https://github.com/tsryzenstech/twitch-for-astraos"], ["Twitch", "https://www.twitch.tv"], ["Terms of Twitch", "https://legal.twitch.com/legal/terms-of-service/"], ["mpv", "https://mpv.io"]] { row(gap: 9) { symbol("arrow-square-out", 16).color(.text2); text(l[0], 13) }.padding(10, 7).round(8).hover().press(0.97).onTap { app.open(l[1]) } }
+} }
+window info "App Info", width: 500, height: 660, minWidth: 380 { scroll { infoBody().padding(22).padding(top: 48) }.fill() }
+
+/// The sign-in: a code that is written on the site of Twitch. The app never sees a password.
+component doorSheet() { sheet(close: { form = none; spawn { try tw("stopEnter") } }, width: 420) { column(gap: 16, align: .center) { stack { symbol("twitch-logo.fill", 34).color(#ffffff) }.size(66, 66).round(18).background(VIOLET).enter(.pop); text("Sign in to Twitch", 20).weight(720)
+    if door == none { ring(none, 30); text("Asking Twitch for a code…", 13).color(.text2) } else { text("Your browser has opened the page of Twitch. Check there that it shows this code, and allow it.", 13).color(.text2).center().leading(1.4); text(door.code, 30).weight(780).mono().tracking(3).padding(20, 12).round(14).background(.field).press(0.95).tip("Copy").onTap { clip.set(door.code); hint_("Copied", "check") }.enter(.pop); qr(door.url, 150); row(gap: 9) { ring(none, 16); text("Waiting for you…", 12.5).color(.text2) }; button("Open the page again") { app.open(door.url) } }
+}.fillWidth().padding(6, 8) } }
+
+window main "Twitch (for astraOS)", width: 1280, height: 820, minWidth: 760, minHeight: 500 {
+    let p = here(); let k = p.kind; let thin = win.width < 1100 or not me_.rail; let rail = k == "watch" ? 0 : thin ? 80 : 236; let w = win.width - rail
+    stack {
+        if tiny_ and film != none { tinyPage() } else if wide_ and film != none { let c = film.kind == "live" and me_.chat ? 340 : 0; row(gap: 0, align: .fill) { tube_(win.width - c, win.height, 0); if c > 0 { chat_(c) } } } else {
+            column(gap: 0, align: .fill) { top_()
+                row(gap: 0, align: .fill) { if k != "watch" { rail_(thin) }
+                    stack { if broken != "" { nothing("warning-circle", "This did not work", t(broken)) } else if k == "home" { homePage(w) } else if k == "games" { gamesPage(w) } else if k == "game" { gamePage(p, w) } else if k == "find" { findPage(p, w) } else if k == "follow" { followPage(w) } else if k == "channel" { channelPage(p, w) } else if k == "settings" { settingsPage() } else if k == "watch" { if film != none { watchPage() } } }.fill() }.fill()
+            }.fill()
+            if film != none and k != "watch" { corner_().at(1, 1).offset(-20, -20).enter(.pop).exit(.fade) }
+            if sugg != none and not (sugg.who.empty and sugg.what.empty) { stack { gap() }.fill().background(#00000001).onTap { sugg = none }; suggest_().at(0.5, 0).offset(0, 58).enter(.down).exit(.fade) }
+        }
+        if form == "door" and me == none { doorSheet() }
+        if remark != none { toast().at(0.5, 1).offset(0, -26).enter(.pop).exit(.fade) }
+    }.fill().key("space") { if film != none { player.toggle(); idle = 0 } }.key("left") { if film?.kind != "live" { player.skip(-10); idle = 0 } }.key("right") { if film?.kind != "live" { player.skip(10); idle = 0 } }.key("up") { me_.volume = min(100, player.volume + 5); player.set("volume", me_.volume); idle = 0 }.key("down") { me_.volume = max(0, player.volume - 5); player.set("volume", me_.volume); idle = 0 }.key("m") { player.set("mute", not player.muted) }.key("f") { if film != none { big_() } }.key("escape") { if sugg != none { sugg = none } else if wide_ { big_() } }.key("/") { win.focus("find") }
+}
+menu "Playback" { let on = film != none
+    command("Play or Pause", symbol: "play", keys: "cmd+p", disabled: not on) { player.toggle() }
+    command("Chat", symbol: "chat-teardrop-text", keys: "cmd+shift+c", on: me_.chat) { me_.chat = not me_.chat }
+    line()
+    command(tiny_ ? "Large window" : "Small window", symbol: "picture-in-picture", keys: "cmd+shift+f", disabled: not on) { small_() }
+    command("Full Screen", symbol: "corners-out", keys: "cmd+ctrl+f", disabled: not on) { big_() }
+    command("Stop", symbol: "stop", disabled: not on) { shut(); if here().kind == "watch" { back() } }
+}
+menu "Go" {
+    command("Back", symbol: "caret-left", keys: "cmd+[") { back() }
+    command("Search", symbol: "magnifying-glass", keys: "cmd+f") { win.focus("find") }
+    line()
+    for i, n in NAMES { let x = n[0]; command(n[1], symbol: n[2], keys: "cmd+" + str(i + 1)) { root_(x) } }
+    line(); command("App Info", symbol: "info") { open("info") }
+}
