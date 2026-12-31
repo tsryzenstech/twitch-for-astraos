@@ -33,6 +33,11 @@ The sign-in itself happens on the page of Twitch with a code; the app never sees
 - Advertising that Twitch puts into the picture is shown as it comes. The app takes nothing out.
 - Subscribing, Bits and going live work only on the site.
 
+## On phones
+
+The phone version is written in Lyra too (`app/phone/src`): live channels, categories, search, channels one follows. Video and
+chat are **Twitch's own player and chat for other sites and apps**, with everything that belongs to them.
+
 ## Building
 
     bash pack.sh OUT.apkg KEY

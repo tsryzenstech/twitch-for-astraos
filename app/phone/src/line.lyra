@@ -1,0 +1,54 @@
+// The way to Twitch, for phones: the questions that www.twitch.tv asks for every visitor, without an account. What comes back is
+// brought into the same shape as on computers (bin/engine.py there). Video and chat are shown by Twitch's own player and chat,
+// which it offers to other sites and apps for that.
+state broken = ""
+let STREAM = "id title viewersCount createdAt previewImageURL(width:640,height:360) game{id name displayName} freeformTags{name} broadcaster{id login displayName profileImageURL(width:70) roles{isPartner}}"
+let GAME = "name displayName viewersCount boxArtURL(width:285,height:380)"
+
+func gql(q, v = [:]) {
+    let r = none; try { r = http.post("https://gql.twitch.tv/gql", body: [query: q, variables: v], headers: ["Client-Id": "kimne78kx3ncx6brgo4mv6wki5h1ko", "User-Agent": "twitch-for-astraos/" + app.version], wait: 15) } catch e { throw t("Twitch cannot be reached") }
+    let j = try r.text.json(); if j == none or j.data == none { throw t("Twitch does not answer") }; return j.data
+}
+func nodes(x) { return (x?.edges ?? []).map({ it?.node }).filter({ it != none }) }
+/// "2026-12-31T10:20:30Z" in seconds.
+func stamp(s) { if (s ?? "") == "" { return none }; let n = { a, b in s.slice(a, b).number() ?? 0 }; let y = n(0, 4); let m = n(5, 7); let d = n(8, 10); if y == 0 { return none }; if m < 3 { y -= 1; m += 12 }; return (floor(365.25 * y) - floor(y / 100) + floor(y / 400) + floor(30.6001 * (m + 1)) + d - 719591) * 86400 + n(11, 13) * 3600 + n(14, 16) * 60 + n(17, 19) }
+func stream(n, who = none) { let b = who ?? n.broadcaster ?? [:]; return [kind: "live", id: b.login ?? "", num: b.id, title: n.title ?? "", who: b.displayName ?? "", face: b.profileImageURL ?? "", pic: (n.previewImageURL ?? "") + "?" + str(floor(now() / 120)), eyes: n.viewersCount ?? 0, game: n.game?.displayName ?? "", gameId: n.game?.name ?? "", at: stamp(n.createdAt), tags: (n.freeformTags ?? []).map({ it.name }).take(3), sure: b.roles?.isPartner == true] }
+func game(g) { return [kind: "game", id: g.name ?? "", title: g.displayName ?? "", pic: (g.boxArtURL ?? "").replace("{width}", "285").replace("{height}", "380"), eyes: g.viewersCount ?? 0] }
+func tongue(s) { return (s ?? "").count == 2 ? ",options:{languages:[" + s.upper() + "]}" : "" }
+
+func tw(what, w = [:]) {
+    if what == "home" { let part = "{edges{node{" + STREAM + "}}}"; let d = gql("{streams(first:30)" + part + ((w.lang ?? "").count == 2 ? " near:streams(first:30" + tongue(w.lang) + ")" + part : "") + " games(first:24){edges{node{" + GAME + "}}}}"); return [list: nodes(d.streams).map({ stream(it) }), near: nodes(d.near).map({ stream(it) }), games: nodes(d.games).map({ game(it) })] }
+    if what == "games" { return nodes(gql("{games(first:100){edges{node{" + GAME + "}}}}").games).map({ game(it) }) }
+    if what == "game" { let d = gql("query($n:String!){game(name:$n){" + GAME + " followersCount streams(first:100" + tongue(w.lang) + "){edges{node{" + STREAM + "}}}}}", [n: w.g]).game; if d == none { throw t("There is nothing here") }; let r = game(d); r.fans = d.followersCount; r.list = nodes(d.streams).map({ stream(it) }); return r }
+    if what == "many" { let o = []; for c in w.l.chunks(90) { for u in gql("query($l:[String!]!){users(logins:$l){id login displayName profileImageURL(width:70) roles{isPartner} stream{" + STREAM + "} lastBroadcast{startedAt}}}", [l: c]).users ?? [] { if u != none { o.add(u.stream != none ? stream(u.stream, u) : [kind: "channel", id: u.login, num: u.id, who: u.displayName, face: u.profileImageURL, last: stamp(u.lastBroadcast?.startedAt)]) } } }; return o }
+    if what == "channel" { let u = gql("query($l:String!){user(login:$l){id login displayName description profileImageURL(width:300) bannerImageURL roles{isPartner} followers{totalCount} lastBroadcast{startedAt} stream{" + STREAM + "} channel{socialMedias{name title url}}}}", [l: w.c]).user; if u == none { throw t("There is no such channel") }
+        return [id: u.login, num: u.id, who: u.displayName, face: u.profileImageURL, wide: u.bannerImageURL ?? "", about: u.description ?? "", sure: u.roles?.isPartner == true, fans: u.followers?.totalCount ?? 0, last: stamp(u.lastBroadcast?.startedAt), live: u.stream == none ? none : stream(u.stream, u), links: (u.channel?.socialMedias ?? []).filter({ (it.url ?? "").starts("https://") }).map({ s in [name: s.title ?? s.name, url: s.url] })] }
+    if what == "vods" { let d = gql("query($l:String!,$t:BroadcastType){user(login:$l){login displayName profileImageURL(width:70) videos(first:60,type:$t,sort:TIME){edges{node{id title lengthSeconds publishedAt viewCount previewThumbnailURL(width:640,height:360) game{displayName}}}}}}", [l: w.c, t: w.k ?? "ARCHIVE"]).user; return nodes(d?.videos).map({ n in [kind: "vod", id: n.id, title: n.title ?? "", who: d.displayName, login: d.login, face: d.profileImageURL, pic: n.previewThumbnailURL, long: n.lengthSeconds, eyes: n.viewCount, at: stamp(n.publishedAt), game: n.game?.displayName ?? ""] }) }
+    if what == "clips" { let d = gql("query($l:String!,$p:ClipsPeriod){user(login:$l){login displayName profileImageURL(width:70) clips(first:60,criteria:{period:$p,sort:VIEWS_DESC}){edges{node{slug title durationSeconds createdAt viewCount thumbnailURL(width:480,height:272) game{displayName}}}}}}", [l: w.c, p: w.p ?? "LAST_WEEK"]).user; return nodes(d?.clips).map({ n in [kind: "clip", id: n.slug, title: n.title ?? "", who: d.displayName, login: d.login, face: d.profileImageURL, pic: n.thumbnailURL, long: n.durationSeconds, eyes: n.viewCount, at: stamp(n.createdAt), game: n.game?.displayName ?? ""] }) }
+    if what == "find" { let q = w.q; let l = q.lower().letters().filter({ x in "abcdefghijklmnopqrstuvwxyz0123456789_".has(x) }).join("").slice(0, 25)
+        let d = gql("query($q:String!,$l:String!){searchSuggestions(queryFragment:$q,requestID:\"1\"){edges{node{text content{__typename ... on SearchSuggestionChannel{id login profileImageURL(width:150) isLive user{displayName description followers{totalCount}}} ... on SearchSuggestionCategory{id boxArtURL(width:285,height:380) game{name displayName viewersCount}}}}}} user(login:$l){id login displayName description profileImageURL(width:150) followers{totalCount} stream{id}} searchCategories(query:$q,first:12){edges{node{" + GAME + "}}}}", [q: q, l: l == "" ? "a" : l])
+        let who = []; let what_ = []; let words_ = []
+        for n in nodes(d.searchSuggestions) { let c = n.content; words_.add(n.text); if c != none and c.__typename == "SearchSuggestionChannel" { who.add([kind: "channel", id: c.login, num: c.id, who: c.user?.displayName ?? n.text, face: c.profileImageURL, on: c.isLive == true, about: c.user?.description ?? "", fans: c.user?.followers?.totalCount ?? 0]) } else if c?.game != none { let g = c.game.copy(); g.boxArtURL = c.boxArtURL; what_.add(game(g)) } }
+        let u = d.user; if u != none and not who.some({ it.id == u.login }) { who.insert(0, [kind: "channel", id: u.login, num: u.id, who: u.displayName, face: u.profileImageURL, on: u.stream != none, about: u.description ?? "", fans: u.followers?.totalCount ?? 0]) }
+        for g in nodes(d.searchCategories) { if not what_.some({ it.id == g.name }) { what_.add(game(g)) } }
+        return [who: who, what: what_, words: words_.take(8)] }
+}
+
+// What the person keeps: on this phone, and nowhere else
+save me_ = [near: true, hint: true]
+save subs = []           // the channels one follows: id, num, who, face
+save past = []           // recordings and clips that were seen, and how far
+state now_ = none        // those one follows, as they are just now
+
+func follows(id) { return subs.some({ it.id == id }) }
+func follow(c) { if follows(c.id) { subs.removeWhere({ it.id == c.id }) } else { subs.add([id: c.id, num: c.num, who: c.who, face: c.face ?? ""]); hint_(t("You follow {}", c.who), "heart") }; spawn { look_() } }
+/// Who of them is on. It says so when somebody begins.
+func look_() {
+    if subs.empty { now_ = []; return }; let r = try tw("many", [l: subs.map({ it.id })]); if r == none { return }
+    for c in r { let s = subs.find({ it.id == c.id }); if s != none and c.face != "" { s.face = c.face; s.who = c.who; s.num = c.num } }
+    if now_ != none { for c in r { if c.kind == "live" and now_.some({ it.id == c.id and it.kind != "live" }) and film?.id != c.id { let x = c; notify(t("{} is live", c.who), c.title, symbol: "broadcast") { watch(x) } } } }
+    now_ = r.filter({ it.kind == "live" }).sortBy({ -it.eyes }) + r.filter({ it.kind != "live" }).sortBy({ -(it.last ?? 0) })
+}
+func been(v) { return past.find({ it.id == v.id }) }
+func note_(v, pos, long) { if v == none or v.kind != "vod" { return }; past.removeWhere({ it.id == v.id }); let c = v.copy(); c.pos = pos; c.long = long > 0 ? long : v.long; past.insert(0, c); if past.count > 200 { past = past.take(200) } }
+func short_(n) { let s = { v in v >= 100 ? str(round(v)) : (app.lang == "en" ? str(round(v, to: 1)) : str(round(v, to: 1)).replace(".", ",")) }; return n >= 1000000 ? t("{}M", s(n / 1000000)) : n >= 1000 ? t("{}K", s(n / 1000)) : str(n) }

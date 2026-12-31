@@ -1,0 +1,78 @@
+// Where one can go
+state trail = [[kind: "home"]]
+state find = ""
+state sugg = none
+state first_ = none       // the first page: list, near, games, at
+state all_ = none         // every category
+let SPANS = [["LAST_DAY", "Today"], ["LAST_WEEK", "This week"], ["LAST_MONTH", "This month"], ["ALL_TIME", "Always"]]
+let TABS = [["ARCHIVE", "Recordings"], ["HIGHLIGHT", "Highlights"], ["UPLOAD", "Uploads"], ["clips", "Clips"], ["about", "About"]]
+
+func here() { return trail.last ?? [kind: "home"] }
+func go_(p) { sugg = none; if p.kind == "watch" and film == none { return }; if here().kind == p.kind and here().id == p.id and here().q == p.q { return }; if here().kind == "watch" and p.kind != "watch" { shut() }; trail.add(p); spawn { load_(p) } }
+func root_(k) { shut(); trail = k == "home" ? [[kind: "home"]] : [[kind: "home"], [kind: k]]; sugg = none; if k == "search" { find = "" }; let p = here(); spawn { load_(p) } }
+func back() { sugg = none; if trail.count > 1 { let p = trail.pop(); if p.kind == "watch" { shut() }; if here().kind == "watch" { trail.pop() }; find = here().kind == "find" ? here().q : "" } }
+func load_(p) { try {
+    if p.kind == "home" { if first_ == none or now() - first_.at > 180 { let r = tw("home", [lang: me_.near ? app.lang : ""]); r.at = now(); first_ = r } }
+    else if p.kind == "games" { if all_ == none { all_ = tw("games") } }
+    else if p.kind == "game" { if p.list == none { let r = tw("game", [g: p.id, lang: p.lang ?? ""]); p.head = r; p.list = r.list; trail = trail } }
+    else if p.kind == "find" { if p.res == none { p.res = tw("find", [q: p.q]); trail = trail } }
+    else if p.kind == "follow" { look_() }
+    else if p.kind == "channel" { if p.head == none { p.head = tw("channel", [c: p.id]); trail = trail; tab(p, "ARCHIVE") } }
+} catch e { p.wrong = str(e); trail = trail } }
+func tab(p, k, span = "LAST_WEEK") { p.tab = k; p.span = span; p.list = none; trail = trail; if k == "about" { return }; spawn { try { let r = k == "clips" ? tw("clips", [c: p.id, p: span]) : tw("vods", [c: p.id, k: k]); if p.tab == k and p.span == span { p.list = r; trail = trail } } catch e { if p.tab == k { p.list = []; trail = trail } } } }
+/// An address of Twitch that was put where one searches.
+func page_(s) { if not s.has("twitch.tv/") or s.has(" ") { return false }; let r = s.after("twitch.tv/").before("?").split("/").filter({ it != "" }); let a = r.first ?? ""
+    if a == "videos" and r.count > 1 { watch([kind: "vod", id: r[1], title: "", who: "", login: "", face: "", pic: "", long: 0, eyes: 0]) } else if r.count > 2 and r[1] == "clip" { watch([kind: "clip", id: r[2], title: "", who: r[0], login: r[0], face: "", pic: "", long: 0, eyes: 0]) } else if s.has("clips.twitch.tv/") { watch([kind: "clip", id: a, title: "", who: "", login: "", face: "", pic: "", long: 0, eyes: 0]) } else if a != "" { go_([kind: "channel", id: a.lower()]) } else { return false }; return true }
+func seek_(s) { let q = s.trim(); sugg = none; asked_ = ""; if q == "" or page_(q) { return }; find = q; let p = [kind: "find", q: q]; if here().kind in ["find", "search"] { trail.pop() }; go_(p) }
+var asked_ = ""
+func think_(s) { asked_ = s; if s.trim().count < 2 { sugg = none; return }; spawn { sleep(0.2); if asked_ != s { return }; let r = try tw("find", [q: s.trim()]); if asked_ == s { sugg = r } } }
+
+func low_() { return app.bottom + 78 }
+component head_(name, more = none) { row(gap: 10) { text(name, 19).weight(720).fillWidth().lines(1); if more != none { symbol("caret-right.bold", 14).color(.text2) } }.press(0.98).onTap { if more != none { more() } } }
+component top_(name) { row(gap: 4) { if trail.count > 1 { stack { symbol("caret-left.bold", 19) }.size(42, 42).press(0.86).onTap { back() } } else { gap(8) }; text((name), 23).weight(760).lines(1, fit: true).fillWidth() }.padding(left: 8, right: 14, top: app.top + 6, bottom: 6) }
+component walls_(l, of = "") { let w = win.width - 28; let n = w > 620 ? 2 : 1; let z = floor((w - (n - 1) * 14) / n); column(gap: 22, align: .fill) { for r in l.chunks(n) { row(gap: 14, align: .start) { for v in r { card_(v, z, of).id(of + v.id) } }.id(of + "r" + r[0].id) } } }
+component shelf_(l, of) { scroll(across: true) { row(gap: 14, align: .start) { gap(0); for v in l { card_(v, 262, of).id(of + v.id) }; gap(0) } }.height(248).padding(-14, 0) }
+component homePage() { let p = here(); let f = first_; column(gap: 0, align: .fill) {
+    row(gap: 9) { appIcon(28).round(8); text("Twitch", 22).weight(800).fillWidth(); round_("magnifying-glass", "Search", { root_("search") }, 42) }.padding(left: 16, right: 8, top: app.top + 4, bottom: 6)
+    if p.wrong != none { wrong_(p) } else if f == none { wait_() } else { let mine = (now_ ?? []).filter({ it.kind == "live" })
+    scroll { column(gap: 28, align: .fill) {
+        if not mine.empty { column(gap: 12, align: .fill) { head_(t("Live, of those you follow"), { root_("follow") }); shelf_(mine.take(12), "m") } }
+        else if subs.empty and me_.hint { row(gap: 13, align: .start) { symbol("heart", 23).color(VIOLET); column(gap: 3, align: .start) { text("Follow channels, without an account", 14.5).weight(650); text("They are kept on this phone. The app says so when one of them goes live.", 13).color(.text2) }.fillWidth(); round_("x", "Close", { me_.hint = false }, 32) }.padding(16, 14).round(20).background(.field).enter(.up) }
+        if not f.near.empty { column(gap: 12, align: .fill) { head_(t("In your language")); walls_(f.near.take(4), "n") } }
+        column(gap: 12, align: .fill) { head_(t("Categories"), { root_("games") }); scroll(across: true) { row(gap: 12, align: .start) { gap(2); for g in f.games { game_(g, 124).id("h" + g.id) }; gap(2) } }.height(216).padding(-14, 0) }
+        column(gap: 12, align: .fill) { head_(t("Most watched")); walls_(f.list, "a") }
+        if f.near.count > 4 { column(gap: 12, align: .fill) { head_(t("In your language")); walls_(f.near.drop(4), "k") } }
+    }.padding(14, 6).padding(bottom: low_()) }.fill().id("home") }
+}.fill() }
+component tiles_(l) { let n = win.width > 620 ? 5 : 3; let z = floor((win.width - 28 - (n - 1) * 12) / n); column(gap: 18, align: .fill) { for r in l.chunks(n) { row(gap: 12, align: .start) { for g in r { game_(g, z).id("g" + g.id) }; gap() }.id("gr" + r[0].id) } } }
+component gamesPage() { let p = here(); column(gap: 0, align: .fill) { top_(t("Categories")); if p.wrong != none { wrong_(p) } else if all_ == none { wait_() } else { scroll { column(align: .fill) { tiles_(all_) }.padding(14, 6).padding(bottom: low_()) }.fill().id("games") } }.fill() }
+component gamePage(p) { let h = p.head; column(gap: 0, align: .fill) { top_(h?.title ?? p.name ?? ""); if p.wrong != none { wrong_(p) } else if h == none { wait_() } else {
+    scroll { column(gap: 20, align: .fill) {
+        row(gap: 16) { stack { photo(h.pic).fill() }.size(96, 128).round(12).clip().shadow(16, 6).enter(.pop); column(gap: 5, align: .start) { text((h.title), 21).weight(780).lines(3); text(t("{} watching", short_(h.eyes)), 13).color(.text2); if (h.fans ?? 0) > 0 { text(t("{} followers", short_(h.fans)), 13).color(.text2) } }.fillWidth() }
+        row(gap: 8) { pill_(t("Every language"), (p.lang ?? "") == "", { if (p.lang ?? "") != "" { p.lang = ""; p.list = none; trail = trail; spawn { load_(p) } } }); pill_(t("In your language"), (p.lang ?? "") != "", { if (p.lang ?? "") == "" { p.lang = app.lang; p.list = none; trail = trail; spawn { load_(p) } } }); gap() }
+        if p.list == none { stack { ring(none, 30) }.fillWidth().height(240) } else if p.list.empty { nothing("broadcast", "Nobody is on here just now", "").height(240) } else { walls_(p.list, "g") }
+    }.padding(14, 6).padding(bottom: low_()) }.fill().id("g" + p.id) } }.fill() }
+/// A channel in the results.
+component one_(c) { let x = c; row(gap: 13) { who_(c.face, c.who, 58, c.on == true or c.kind == "live"); column(gap: 2, align: .start) { row(gap: 7) { text((c.who), 15.5).weight(650).lines(1); if c.on == true { text("LIVE", 10).weight(750).color(#ffffff).padding(6, 2).round(6).background(RED) } }; if (c.fans ?? 0) > 0 { text(t("{} followers", short_(c.fans)), 12.5).color(.text2).lines(1) } else if (c.last ?? 0) > 0 { text(t("Last on {}", when(c.last)), 12.5).color(.text2).lines(1) } }.fillWidth(); if not follows(c.id) { follow_([id: c.id, num: c.num, who: c.who, face: c.face]) } else { symbol("heart.fill", 20).color(VIOLET).padding(8) } }.padding(0, 8).press(0.98).onTap { go_([kind: "channel", id: x.id]) } }
+component results_(r) { scroll { column(gap: 24, align: .fill) {
+    if not r.who.empty { column(gap: 4, align: .fill) { head_(t("Channels")); for c in r.who { one_(c).id(c.id) } } }
+    if not r.what.empty { column(gap: 12, align: .fill) { head_(t("Categories")); tiles_(r.what) } }
+}.padding(14, 8).padding(bottom: low_()) }.fill() }
+component searchPage(p) { let r = sugg ?? p.res; column(gap: 0, align: .fill) {
+    row(gap: 6) { stack { symbol("caret-left.bold", 19) }.size(38, 46).press(0.86).onTap { back() }; row(gap: 10) { symbol("magnifying-glass", 18).color(.text2); field($find, hint: "Search or paste an address", bare: true, size: 16, onChange: { v in find = v; think_(v) }, onEnter: { v in seek_(find) }).id("find").fillWidth(); if find != "" { stack { symbol("x-circle.fill", 18).color(.text2) }.size(28, 28).onTap { find = ""; sugg = none } } }.padding(15, 0).height(46).round(23).background(.field).fillWidth() }.padding(left: 8, right: 14, top: app.top + 6, bottom: 6)
+    if p.wrong != none { wrong_(p) } else if r == none { if p.kind == "find" { wait_() } else { nothing("magnifying-glass", "What are you looking for?", "") } } else if r.who.empty and r.what.empty { nothing("magnifying-glass", "Nothing found", "") } else { results_(r) }
+}.fill() }
+component followPage() { column(gap: 0, align: .fill) { top_(t("Following")); if subs.empty { nothing("heart", "You do not follow anybody yet", "Press “Follow” at a channel. That is kept on this phone.") } else if now_ == none { wait_() } else { let on = now_.filter({ it.kind == "live" }); let off = now_.filter({ it.kind != "live" })
+    scroll { column(gap: 26, align: .fill) { if not on.empty { column(gap: 12, align: .fill) { head_(t("Live")); walls_(on, "o") } }; if not off.empty { column(gap: 2, align: .fill) { head_(t("Not on just now")); for c in off { one_(c).id(c.id) } } } }.padding(14, 6).padding(bottom: low_()) }.fill().id("follow") } }.fill() }
+component channelPage(p) { let h = p.head; column(gap: 0, align: .fill) { top_(h?.who ?? ""); if p.wrong != none { wrong_(p) } else if h == none { wait_() } else { let w = win.width - 28
+    scroll { column(gap: 17, align: .fill) {
+        if h.wide != "" { stack { photo(h.wide).fill().enter(.fade) }.size(w, w / 3.4).round(18).clip() }
+        row(gap: 15) { stack { who_(h.face, h.who, 78, h.live != none) }.enter(.pop); column(gap: 3, align: .start) { row(gap: 6) { text((h.who), 20).weight(780).lines(1, fit: true); if h.sure { symbol("seal-check.fill", 15).color(VIOLET) } }; text(t("{} followers", short_(h.fans)), 13).color(.text2); if h.live == none and (h.last ?? 0) > 0 { text(t("Last on {}", when(h.last)), 12.5).color(.text2).lines(1) } }.fillWidth() }
+        row(gap: 9) { follow_([id: h.id, num: h.num, who: h.who, face: h.face]); act_(t("Share"), "export", false, { board.ask("share", ["https://www.twitch.tv/" + h.id]) }); gap() }
+        if h.about != "" { text((h.about), 13.5).color(.text2).leading(1.4).lines(4) }
+        if h.live != none { card_(h.live, w, "live") }
+        scroll(across: true) { row(gap: 8) { gap(6); for x in TABS { let k = x[0]; pill_(t(x[1]), p.tab == k, { tab(p, k) }) }; gap(6) } }.height(42).padding(-14, 0)
+        if p.tab == "clips" { scroll(across: true) { row(gap: 8) { gap(6); for x in SPANS { let k = x[0]; pill_(t(x[1]), p.span == k, { tab(p, "clips", k) }) }; gap(6) } }.height(42).padding(-14, 0) }
+        if p.tab == "about" { column(gap: 0, align: .fill) { for x in h.links { let u = x.url; row(gap: 12) { symbol("link", 18).color(.text2); text((x.name), 14.5).lines(1).fillWidth(); symbol("arrow-square-out", 16).color(.text2) }.padding(4, 12).press(0.98).onTap { app.open(u) } } }; if h.links.empty { nothing("link", "There is nothing here", "").height(200) } }
+        else if p.list == none { stack { ring(none, 30) }.fillWidth().height(220) } else if p.list.empty { nothing("video-camera", "There is nothing here", "").height(220) } else { walls_(p.list, "c" + p.tab) }
+    }.padding(14, 6).padding(bottom: low_()) }.fill().id("c" + p.id) } }.fill() }

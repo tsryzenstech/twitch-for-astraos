@@ -1,0 +1,23 @@
+// What is on. Twitch's own player shows it, with its chat below: both are what Twitch offers to other sites and apps. They lie
+// over the page; what is around them is drawn here.
+state film = none
+state web = [tabs: []]
+let FROM = "https://astraos.it/market/twitch-for-astraos"
+
+func tell(w) { try { web = board.ask("web", w) } catch e { } }
+func sheet_(v) { let end = "&parent=astraos.it&autoplay=true&muted=false"; let to = v.kind == "vod" ? "https://player.twitch.tv/?video=" + v.id.url() + end : v.kind == "clip" ? "https://clips.twitch.tv/embed?clip=" + v.id.url() + end : "https://player.twitch.tv/?channel=" + v.id.url() + end
+    return "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><style>html,body{margin:0;height:100%;background:#0e0e10;overflow:hidden}body{display:flex;flex-direction:column}iframe{border:0;width:100%;display:block}#v{aspect-ratio:16/9;flex:none}#c{flex:1}@media(min-aspect-ratio:5/4){#c{display:none}#v{height:100%;aspect-ratio:auto}}</style><iframe id=v src='" + to + "' allow='autoplay; fullscreen' allowfullscreen></iframe>" + (v.kind == "live" ? "<iframe id=c src='https://www.twitch.tv/embed/" + v.id.url() + "/chat?parent=astraos.it&darkpopout'></iframe>" : "") }
+var lies = ""
+func high_() { return floor(win.width * 9 / 16) }
+func place_() { let on = film != none and here().kind == "watch"; let flat = win.width > win.height; let live = film?.kind == "live"; let k = str(on) + str(flat) + str(live) + str(win.width); if k == lies { return }; lies = k
+    tell([do: "room", on: on, top: flat ? 0 : 54, bottom: 0, high: live or flat ? 0 : high_(), turns: true]) }
+func watch(v) { let c = v.copy(); film = c; sugg = none; if here().kind == "watch" { trail.pop() }; trail.add([kind: "watch", id: v.id]); if v.kind == "vod" { note_(c, 0, v.long ?? 0) }
+    tell([do: "close", id: "tube"]); tell([do: "new", id: "tube", url: ""]); tell([do: "page", id: "tube", as: FROM, html: sheet_(v)]); lies = ""; place_() }
+func shut() { if film == none { return }; film = none; tell([do: "close", id: "tube"]); place_() }
+
+component watchPage() { let v = film; let live = v.kind == "live"; let who = live ? v.id : v.login; if win.width > win.height { stack { gap() }.fill().background(#0e0e10) } else { column(gap: 0, align: .fill) {
+    row(gap: 9) { stack { symbol("caret-left.bold", 19) }.size(40, 46).press(0.86).onTap { back() }; row(gap: 10) { who_(v.face, v.who, 38, live); column(gap: 1, align: .start) { text((v.who == "" ? who : v.who), 14.5).weight(700).lines(1); text((v.title), 11.5).color(.text2).lines(1) }.fillWidth() }.fillWidth().press(0.98).onTap { if who != "" { go_([kind: "channel", id: who]) } }
+        round_("export", "Share", { board.ask("share", [web_(v)]) }, 40); if live { let on = follows(v.id); stack { symbol(on ? "heart.fill" : "heart", 22).color(on ? VIOLET : .text) }.size(40, 40).press(0.8).onTap { follow([id: v.id, num: v.num, who: v.who, face: v.face]) } } }.padding(4, 0).height(54)
+    stack { stack { gap() }.fill().background(#0e0e10); ring(none, 30) }.fillWidth().height(high_())
+    if live { stack { gap() }.fill().background(#0e0e10) } else { scroll { column(gap: 10, align: .fill) { text((v.title), 19).weight(700).lines(4).leading(1.25); text([said_(v), (v.eyes ?? 0) > 0 ? t("{} views", short_(v.eyes)) : ""].filter({ it != "" }).join("  ·  "), 13).color(.text2) }.padding(16, 16) }.fill() }
+}.fill().padding(top: app.top) } }
