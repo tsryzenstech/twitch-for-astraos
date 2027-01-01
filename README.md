@@ -40,6 +40,9 @@ chat are **Twitch's own player and chat for other sites and apps**, with everyth
 There [ExoPlayer](https://developer.android.com/media/media3) (AndroidX Media3, Apache-2.0) plays, as part of the player that astraOS
 puts around the app.
 
+Since 1.2: what a channel plans (Schedule), going on with a recording one began, more of a channel below a recording or a clip,
+the last searches, and channels or categories that are not to be shown.
+
 ## Building
 
     bash pack.sh OUT.apkg KEY

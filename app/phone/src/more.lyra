@@ -1,0 +1,20 @@
+// What came with 1.2: when a channel is on again, more of a channel below a recording, the last searches, going on where one was.
+save asks = []
+save shut_ = []          // channels and categories that are not to come any more
+func asked1(q) { asks.removeWhere({ it == q }); asks.insert(0, q); if asks.count > 25 { asks = asks.take(25) } }
+component asksList() { scroll { column(gap: 0, align: .fill) { row { text("Recent searches", 13).weight(650).color(.text2).fillWidth(); text("Clear", 13).weight(650).color(.text2).press(0.94).onTap { asks = [] } }.padding(18, 8); for s in asks { let q = s; row(gap: 14) { symbol("clock-counter-clockwise", 18).color(.text2); text(q + "", 15.5).lines(1).fillWidth(); stack { symbol("x", 15).color(.text3) }.size(36, 28).press(0.85).onTap { asks.removeWhere({ it == q }) } }.padding(18, 9).press(0.985).onTap { seek_(q) }.id(q) } }.padding(bottom: low_()) }.fill().id("asks") }
+
+/// What a channel means to do, from today on.
+func plan_(c) { let l = gql("query($l:String!){user(login:$l){channel{schedule{segments(includeFutureSegments:true){id startAt endAt title isCancelled categories{displayName}}}}}}", [l: c]).user?.channel?.schedule?.segments ?? []
+    return l.filter({ it.isCancelled != true }).map({ s in [id: s.id, at: stamp(s.startAt) ?? 0, end: stamp(s.endAt) ?? 0, title: (s.title ?? "") == "" ? s.categories?.first?.displayName ?? "" : s.title, game: s.categories?.first?.displayName ?? ""] }).filter({ max(it.at, it.end) > now() }).sorted({ it.at }).take(20) }
+component planned(l) { column(gap: 10, align: .fill) { for s in l { row(gap: 14, align: .start) { column(gap: 0, align: .center) { text(when(s.at, as: "d"), 21).weight(780); text(when(s.at, as: "MMM"), 11.5).weight(650).color(.text2).lines(1) }.width(46); column(gap: 3, align: .start) { text((s.title), 15).weight(620).lines(2); text([when(s.at, as: "time") + (s.end > 0 ? " – " + when(s.end, as: "time") : ""), s.game == s.title ? "" : s.game].filter({ it != "" }).join("  ·  "), 13).color(.text2).lines(1) }.fillWidth() }.padding(13, 12).round(18).background(.field).id(s.id) } } }
+
+/// Under a recording or a clip: what else there is of that channel.
+state beside = none
+func beside_(v) { beside = none; if v.kind == "live" or (v.login ?? "") == "" { return }; spawn { let r = v.kind == "clip" ? try tw("clips", [c: v.login, p: "LAST_MONTH"]) : try tw("vods", [c: v.login, k: "ARCHIVE"]); if film?.id == v.id { beside = (r ?? []).filter({ it.id != v.id }).take(20) } } }
+/// The recordings one began and did not see to the end.
+func going() { return past.filter({ it.kind == "vod" and (it.title ?? "") != "" }).take(10) }
+func wanted(l) { return shut_.empty ? l : l.filter({ v in not shut_.has(v.id) and not shut_.has("g:" + (v.gameId ?? "")) }) }
+func shutOut(v) { shut_.add(v.id); hint_(t("{} is not shown any more", v.who), "eye-slash") }
+/// What the menu of a card has on a phone.
+func extra_(v) { let x = v; let l = [[name: t("Share…"), sym: "export", run: { board.ask("share", [web_(x)]) }]]; if v.kind == "live" { l.add([name: t("Do not show {}", v.who), sym: "eye-slash", run: { shutOut(x) }]); if (v.gameId ?? "") != "" { l.add([name: t("Do not show {}", v.game), sym: "eye-slash", run: { shut_.add("g:" + x.gameId); hint_(t("{} is not shown any more", x.game), "eye-slash") }]) } }; return l }

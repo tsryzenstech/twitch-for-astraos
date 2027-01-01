@@ -1,4 +1,6 @@
 // Where one can go
+// (what only phones have)
+func extra_(v) { return [] }
 state trail = [[kind: "home"]]
 state find = ""
 state sugg = none

@@ -20,6 +20,7 @@ let WHAT = [
 component fact(name, words_) { column(gap: 3, align: .start) { text(name, 12.5).weight(600); text(words_, 12.5).color(.text2) }.fillWidth() }
 component morePage() { column(gap: 0, align: .fill) { top_(t("Settings")); scroll { column(gap: 18, align: .fill) {
     group("Home") { setting("Channels in my language", sub: "They come first on the first page.") { toggle($me_.near, onChange: { first_ = none }) } }
+    group("On this phone") { setting("Recordings you watched", sub: str(past.count)) { button("Clear", disabled: past.empty) { past = [] } }; if not shut_.empty { setting("Channels not to be shown", sub: str(shut_.count)) { button("Show them again") { shut_ = [] } } } }
     row(gap: 14) { appIcon(60).round(14).enter(.pop); column(gap: 2, align: .start) { text("Twitch (for astraOS)", 16).weight(650); small(t("Version {}", app.version)); small(t("An unofficial app, not affiliated with {}.", "Twitch Interactive, Inc")) }.fillWidth() }
     stack { column(gap: 13, align: .start) { for f in WHAT { fact(t(f[0]), t(f[1])) } }.padding(18, 16).round(22).background(.field).fillWidth() }
     for l in [["Source of this app", "https://github.com/tsryzenstech/twitch-for-astraos"], ["Twitch", "https://www.twitch.tv"], ["Terms of Twitch", "https://legal.twitch.com/legal/terms-of-service/"]] { row(gap: 9) { symbol("arrow-square-out", 16).color(.text2); text(l[0], 13) }.padding(10, 7).press(0.97).onTap { app.open(l[1]) } }
@@ -28,7 +29,7 @@ component morePage() { column(gap: 0, align: .fill) { top_(t("Settings")); scrol
 /// Where one can go: always under the thumb.
 component foot_() { let p = trail[1] ?? trail[0]; let k = p.kind
     stack { row(gap: 0) { for x in [["house", "Home", "home"], ["heart", "Following", "follow"], ["squares-four", "Categories", "games"], ["magnifying-glass", "Search", "search"], ["gear-six", "Settings", "more"]] { let to = x[2]; let on = k == to or to == "home" and k in ["channel", "watch"] or to == "games" and k == "game" or to == "search" and k == "find"
-        column(gap: 2, align: .center) { symbol(on ? x[0] + ".fill" : x[0], 21).color(on ? VIOLET : .text); text(t(x[1]), 9.5).weight(on ? 700 : 600).color(on ? .text : .text2).lines(1, fit: true) }.fillWidth().press(0.88).onTap { root_(to); if to == "search" { win.focus("find") } } } }.padding(8, 0).height(60).round(30).glass(.panel).border(.line, 1).shadow(24, 10, #00000040).maxWidth(480) }.padding(left: 14, right: 14, bottom: app.bottom + 4) }
+        column(gap: 2, align: .center) { symbol(on ? x[0] + ".fill" : x[0], 21).color(on ? VIOLET : .text); text(t(x[1]), 9.5).weight(on ? 700 : 600).color(on ? .text : .text2).lines(1, fit: true) }.fillWidth().press(0.88).onTap { root_(to) } } }.padding(8, 0).height(60).round(30).glass(.panel).border(.line, 1).shadow(24, 10, #00000040).maxWidth(480) }.padding(left: 14, right: 14, bottom: app.bottom + 4) }
 
 window main "Twitch (for astraOS)", width: 384, height: 832 { let p = here(); let k = p.kind
     if trail.count > 1 { app.back { back() } }
