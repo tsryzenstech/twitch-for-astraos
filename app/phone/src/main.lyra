@@ -2,23 +2,24 @@ app "Twitch (for astraOS)"
 // The same client, laid out for a phone. It is not made by Twitch.
 state remark = none
 
-on start { let p = here(); spawn { load_(p); look_() } }
+on start { pageStart(); let p = here(); spawn { load_(p); look_(); take_(); if acc != none { look_() } } }
 on quit { shut() }
-on open(l) { for f in l { if str(f).starts("http") { seek_(str(f)) } } }
-on news(what) { if what == "web" { tell([do: "look"]) } }
+on open(l) { for f in l { if str(f).starts("http") { closePage(); seek_(str(f)) } } }
+on news(what) { pageNews(what) }
 on reopen { lies = ""; place_() }
-every 1 { place_(); if remark != none and now() - remark.at > 3.4 { remark = none } }
-every 90 { if not subs.empty { spawn { look_() } } }
+every 1 { pageTick(); if frame != none { lies = "page" } else { place_() }; if remark != none and now() - remark.at > 3.4 { remark = none } }
+every 90 { if not all_mine().empty { spawn { look_() } } }
 func hint_(s, sym = "check", bad = false) { remark = [text: t(s), at: now(), sym: sym, bad: bad] }
 func oops(e) { hint_(str(e), "warning.fill", true) }
 
 let WHAT = [
     ["Not affiliated", "This is not an official app. Twitch Interactive, Inc. neither made, approves nor supports it. “Twitch” and its logo are its trademarks and only say which service the app shows."],
     ["How it gets the channels", "Lists and pages are what www.twitch.tv gives to every visitor. Video and chat are shown by Twitch's own player and chat, which it offers to other sites and apps, with everything that belongs to them."],
-    ["Signing in", "The app itself needs no account: whom you follow stays on this phone. To write in the chat, sign in at Twitch from the chat itself."],
+    ["Signing in", "The app itself needs no account: whom you follow stays on this phone. With yours the channels you follow on Twitch come here too, and you can write in the chat. You sign in on the page of Twitch itself; the app never sees the password."],
     ["Free software", "GNU GPL 3 or later. The icon belongs to Twitch Interactive, Inc."]]
 component fact(name, words_) { column(gap: 3, align: .start) { text(name, 12.5).weight(600); text(words_, 12.5).color(.text2) }.fillWidth() }
 component morePage() { column(gap: 0, align: .fill) { top_(t("Settings")); scroll { column(gap: 18, align: .fill) {
+    meCard()
     group("Home") { setting("Channels in my language", sub: "They come first on the first page.") { toggle($me_.near, onChange: { first_ = none }) } }
     group("On this phone") { setting("Recordings you watched", sub: str(past.count)) { button("Clear", disabled: past.empty) { past = [] } }; if not shut_.empty { setting("Channels not to be shown", sub: str(shut_.count)) { button("Show them again") { shut_ = [] } } } }
     row(gap: 14) { appIcon(60).round(14).enter(.pop); column(gap: 2, align: .start) { text("Twitch (for astraOS)", 16).weight(650); small(t("Version {}", app.version)); small(t("An unofficial app, not affiliated with {}.", "Twitch Interactive, Inc")) }.fillWidth() }
@@ -32,10 +33,11 @@ component foot_() { let p = trail[1] ?? trail[0]; let k = p.kind
         column(gap: 2, align: .center) { symbol(on ? x[0] + ".fill" : x[0], 21).color(on ? VIOLET : .text); text(t(x[1]), 9.5).weight(on ? 700 : 600).color(on ? .text : .text2).lines(1, fit: true) }.fillWidth().press(0.88).onTap { root_(to) } } }.padding(8, 0).height(60).round(30).glass(.panel).border(.line, 1).shadow(24, 10, #00000040).maxWidth(480) }.padding(left: 14, right: 14, bottom: app.bottom + 4) }
 
 window main "Twitch (for astraOS)", width: 384, height: 832 { let p = here(); let k = p.kind
-    if trail.count > 1 { app.back { back() } }
+    if frame != none { app.back { pageBack() } } else if signing { app.back { signing = false } } else if trail.count > 1 { app.back { back() } }
     stack {
         stack { if k == "home" { homePage() } else if k in ["search", "find"] { searchPage(p) } else if k == "channel" { channelPage(p) } else if k == "game" { gamePage(p) } else if k == "games" { gamesPage() } else if k == "follow" { followPage() } else if k == "more" { morePage() } else if film != none { watchPage() } }.fill().id(k in ["search", "find"] ? "search" : k + str(p.id ?? "")).enter(.fade)
         if k != "watch" { column(gap: 0, align: .fill) { gap(); foot_() }.fill() }
+        if signing and frame == none { signSheet() }; if frame != none { stack { pageOver(win.width, win.height) }.fill().background(.window).enter(.up).exit(.down) }
         if remark != none { toast().at(0.5, 1).offset(0, -(app.bottom + 92)).enter(.pop).exit(.fade) }
     }.fill().bare(edges: true).background(.window)
 }

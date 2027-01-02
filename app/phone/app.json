@@ -1,3 +1,6 @@
 {
+  "about": "Twitch on astraOS, drawn anew: live channels, chat, categories, recordings and clips, without an account or with the channels you follow on Twitch. Unofficial app, not affiliated with Twitch Interactive, Inc. Plays with Twitch's own player.",
+  "accounts": ["twitch.tv"],
+  "asks": "late",
   "player": "stream"
 }

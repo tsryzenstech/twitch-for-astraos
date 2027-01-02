@@ -1,0 +1,17 @@
+// What there is for somebody who has signed in: the channels and categories followed on Twitch, and writing in the chat. Following,
+// subscribing, points, drops and the place for those who are on themselves are pages of Twitch within the app.
+let ACCOUNT = [name: "Twitch", site: "www.twitch.tv", home: "https://www.twitch.tv/robots.txt", login: "https://www.twitch.tv/login", out: ["/login", "id.twitch.tv", "passport.twitch.tv"], wide: ["dashboard.twitch.tv"]]
+save theirs = []         // the channels one follows on Twitch
+save likes_ = []         // and the categories
+state signing = false
+func hush_() { }
+func signed_() { spawn { take_(); look_() }; if film?.kind == "live" { watch(film) } }
+func take_() { if acc == none { return }; try { theirs = page_("follows").list; likes_ = page_("games").list.map({ game(it) }) } catch e { } }
+func all_mine() { return acc == none ? subs : subs + theirs.filter({ c in not subs.some({ it.id == c.id }) }) }
+func on_twitch(id) { return acc != none and theirs.some({ it.id == id }) }
+func official(p, name) { openPage("https://www.twitch.tv/" + p, name) }
+let PLACES = [["star", "Subscriptions", "https://www.twitch.tv/subscriptions"], ["gift", "Drops and rewards", "https://www.twitch.tv/drops/inventory"], ["chat-circle", "Notices", "https://www.twitch.tv/inbox"], ["video-camera", "For those who stream", "https://dashboard.twitch.tv/"], ["gear-six", "Settings on Twitch", "https://www.twitch.tv/settings/profile"]]
+component meCard() { if acc == none { row(gap: 13) { stack { symbol("user.fill", 24).color(#ffffff) }.size(50, 50).round(25).background(VIOLET); column(gap: 2, align: .start) { text("Your account", 16).weight(680); text("Followed channels, writing in the chat", 13).color(.text2).lines(2) }.fillWidth(); text("Sign in", 14.5).weight(680).color(#ffffff).padding(15, 9).round(18).background(VIOLET) }.padding(14).round(20).background(.field).press(0.98).onTap { signing = true } }
+    else { column(gap: 0, align: .fill) { row(gap: 13) { who_(acc.face, acc.name, 54, false); column(gap: 2, align: .start) { text((acc.name), 18).weight(740).lines(1); text(t("{} followers", short_(acc.fans ?? 0)), 13).color(.text2) }.fillWidth(); button("Sign out", style: .red) { if confirm("Sign out of Twitch?", "What you follow on this phone stays.", yes: "Sign out", red: true) { signOut(); theirs = []; likes_ = []; spawn { look_() } } } }.padding(2, 6)
+        for x in PLACES { let y = x; row(gap: 14) { symbol(x[0], 21).color(VIOLET); text(x[1], 15.5).weight(560).fillWidth(); symbol("caret-right.bold", 14).color(.text3) }.padding(6, 12).press(0.98).onTap { openPage(y[2], t(y[1])) } } } } }
+component signSheet() { sheet(close: { signing = false }) { signCard(t("Sign in to Twitch"), t("The channels you follow there come here, and you can write in the chat.")) } }

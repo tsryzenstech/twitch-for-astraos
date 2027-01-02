@@ -40,11 +40,11 @@ save subs = []           // the channels one follows: id, num, who, face
 save past = []           // recordings and clips that were seen, and how far
 state now_ = none        // those one follows, as they are just now
 
-func follows(id) { return subs.some({ it.id == id }) }
-func follow(c) { if follows(c.id) { subs.removeWhere({ it.id == c.id }) } else { subs.add([id: c.id, num: c.num, who: c.who, face: c.face ?? ""]); hint_(t("You follow {}", c.who), "heart") }; spawn { look_() } }
+func follows(id) { return subs.some({ it.id == id }) or on_twitch(id) }
+func follow(c) { if on_twitch(c.id) and not subs.some({ it.id == c.id }) { official(c.id, c.who); hint_("You follow this channel on Twitch: there you can change that.", "heart"); return }; if follows(c.id) { subs.removeWhere({ it.id == c.id }) } else { subs.add([id: c.id, num: c.num, who: c.who, face: c.face ?? ""]); hint_(t("You follow {}", c.who), "heart") }; spawn { look_() } }
 /// Who of them is on. It says so when somebody begins.
 func look_() {
-    if subs.empty { now_ = []; return }; let r = try tw("many", [l: subs.map({ it.id })]); if r == none { return }
+    let whom = all_mine(); if whom.empty { now_ = []; return }; let r = try tw("many", [l: whom.take(360).map({ it.id })]); if r == none { return }
     for c in r { let s = subs.find({ it.id == c.id }); if s != none and c.face != "" { s.face = c.face; s.who = c.who; s.num = c.num } }
     if now_ != none { for c in r { if c.kind == "live" and now_.some({ it.id == c.id and it.kind != "live" }) and film?.id != c.id { let x = c; notify(t("{} is live", c.who), c.title, symbol: "broadcast") { watch(x) } } } }
     now_ = r.filter({ it.kind == "live" }).sortBy({ -it.eyes }) + r.filter({ it.kind != "live" }).sortBy({ -(it.last ?? 0) })

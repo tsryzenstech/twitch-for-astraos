@@ -1,12 +1,13 @@
 {
   "id": "twitch-for-astraos",
   "name": "Twitch (for astraOS)",
-  "version": "1.2",
+  "version": "1.3",
   "author": "ryzen's tech!",
   "about": "Twitch on astraOS, drawn anew: live channels, chat, categories, recordings and clips, without an account. Unofficial app, not affiliated with Twitch Interactive, Inc. Plays with mpv on computers, and with Twitch's own player on phones.",
   "icon": "icon.png",
   "category": "media",
   "words": ["twitch", "live", "stream", "streaming", "chat", "gaming", "games"],
   "allow": ["programs", "network"],
-  "system": "27.1"
+  "system": "27.1",
+  "links": ["twitch.tv"]
 }

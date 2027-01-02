@@ -43,6 +43,14 @@ puts around the app.
 Since 1.2: what a channel plans (Schedule), going on with a recording one began, more of a channel below a recording or a clip,
 the last searches, and channels or categories that are not to be shown.
 
+Since 1.3 one can sign in, on the page of Twitch itself within the app: then the channels and categories one follows there come
+here, and one can write in the chat. Subscribing, following on Twitch, drops, notices and the place for those who stream are pages
+of Twitch in the app. The app never sees the password.
+
+## Links
+
+Addresses of `twitch.tv` that are tapped in another app open here: a channel, a recording, a clip.
+
 ## Building
 
     bash pack.sh OUT.apkg KEY
